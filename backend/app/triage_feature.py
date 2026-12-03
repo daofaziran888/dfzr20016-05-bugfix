@@ -174,8 +174,9 @@ class InquiryWithPredict(BaseModel):
 
 @router_feature.post("/inquiry-with-predict")
 def inquiry_with_predict(item: InquiryWithPredict):
-    """一站式登记咨询并自动触发意图预测。"""
+    """一站式登记咨询并自动触发意图预测，返回咨询、最新预测与资格回查链路。"""
     from app.services.inquiry import InquiryService
+    from app.services.qualification import QualificationService
     svc = InquiryService()
     values = {
         "用户编号": item.用户编号,
@@ -191,12 +192,15 @@ def inquiry_with_predict(item: InquiryWithPredict):
     if missing:
         raise HTTPException(422, f"缺少字段: {', '.join(missing)}")
 
-    # 获取刚刚自动生成的预测结果
-    from app.store import store
-    predictions = [r for r in store.rows("intent_predict") if r.get("原始咨询") == item.咨询内容]
+    trace = QualificationService().trace_inquiry(entry)
+    predictions = trace.get("predictions") or []
+    latest_view = predictions[-1] if predictions else None
+    prediction = latest_view["prediction"] if latest_view else None
     return {
         "inquiry": entry,
-        "prediction": predictions[-1] if predictions else None,
+        "prediction": prediction,
+        "qualification": latest_view.get("资格核验") if latest_view else None,
+        "trace": trace,
     }
 
 

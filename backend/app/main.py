@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.triage_feature import router as feature_router, router_feature
 from app.config import settings
 from app.routers import ROUTERS
+from app.routers.qualification import receipt_router, trace_router
 from app.store import store
 
 app = FastAPI(title="客服意图自动分拣台", version="1.0.0")
@@ -35,6 +36,10 @@ def overview() -> dict[str, object]:
     return store.overview()
 
 
+# 资格/回执/回查路由含 /api/category/{id}/... 与 /api/feature/... 固定路径，
+# 必须先于通用资源路由注册，避免被 /api/{module}/{entry_id} 动态匹配拦截。
+app.include_router(receipt_router)
+app.include_router(trace_router)
 # 资源路由含 /api/{module}，必须放在 health / overview 之后注册，
 # 否则固定路径会被动态路径抢先匹配。
 app.include_router(feature_router)

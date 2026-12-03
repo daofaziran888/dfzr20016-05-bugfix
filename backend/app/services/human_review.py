@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from app.services.base import BaseModuleService
+from app.services.qualification import QualificationService
 from app.store import store
 
 
@@ -19,7 +20,22 @@ class HumanReviewService(BaseModuleService):
     ACTION_RULES = {"提交复核": "已确认", "提交确认": "待确认", "撤回记录": "已撤回"}
     NEGATIVE_ACTIONS = ["撤回记录"]
 
-    def run_action(self, entry_id: int, action: str) -> tuple[dict[str, Any] | None, str]:
+    def list_entries(self, **kwargs: Any) -> tuple[list[dict[str, Any]], int]:
+        """列表附带每笔复核的类别资格核验摘要，便于客服对照停用回执。"""
+        items, total = super().list_entries(**kwargs)
+        qual = QualificationService()
+        return [qual.enrich_review_row(row) for row in items], total
+
+    def get_entry(self, entry_id: int) -> dict[str, Any] | None:
+        """详情返回复核记录及其资格/回执/办理链路回查视图（只读，不改原记录）。"""
+        row = super().get_entry(entry_id)
+        if row is None:
+            return None
+        return QualificationService().trace_review(row)
+
+    def run_action(
+        self, entry_id: int, action: str, remark: str | None = None
+    ) -> tuple[dict[str, Any] | None, str]:
         """重写 run_action，将本模块修改与跨模块反馈分开。"""
         with store.edit(self.MODULE):
             entry, msg = self._run_action_core(entry_id, action)
@@ -27,7 +43,9 @@ class HumanReviewService(BaseModuleService):
             self._feedback_to_label_training(entry)
         return entry, msg
 
-    def _run_action(self, entry_id: int, action: str) -> tuple[dict[str, Any] | None, str]:
+    def _run_action(
+        self, entry_id: int, action: str, remark: str | None = None
+    ) -> tuple[dict[str, Any] | None, str]:
         return self._run_action_core(entry_id, action)
 
     def _run_action_core(self, entry_id: int, action: str) -> tuple[dict[str, Any] | None, str]:
@@ -44,6 +62,7 @@ class HumanReviewService(BaseModuleService):
             else:
                 entry["abnormal"] = False
             entry["复核人"] = entry.get("复核人") or entry.get("负责人", "系统")
+            entry["复核时间"] = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
             entry["status"] = "已确认"
             entry["pending"] = False
             return entry, f"{self.ENTITY}已{action}"

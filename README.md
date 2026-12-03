@@ -79,3 +79,22 @@ npm run dev
 ## 工作台使用
 
 分类器在本机用带标签的反馈样本构建 TF-IDF 向量，按余弦相似度寻找邻近样本。样本不足或类别分数接近时转人工复核，复核记录会进入后续预测。无需模型密钥。
+
+## 类别停用与资格回执
+
+类别资格统一由 `app/services/qualification.py` 判定：只有 `status=已确认` 且 `启用状态=已启用` 的类别属于当前可用范围。新咨询预测在评分开始时捕获范围快照，类别关键词、已确认标注（`label_tool`）和人工复核回流样本（`human_review`）只有主题仍在可用范围内才进入语料；停用类别的证据一律不提供自动归类，可用范围为空时按转人工条件办理且不把停用类别写入结果。
+
+在「意图分类」页对类别执行 **停用类别**（通用动作接口 `POST /api/category/{id}/actions`，`{"action":"停用类别"}`）会：
+
+- 将类别置为 `启用状态=已停用`，并在类别记录上挂载不可变的**类别停用回执**（`回执编号` 形如 `CATE-STOP-0001`）；
+- 回执包含停用时间、操作人、原因、停用后生效范围快照和受影响证据批次（标注/关键词/复核，标注是否停用前批次）；
+- 停用只写类别台账与回执，不重算任何已有的预测/复核记录；历史预测与人工改判保留当时主题。
+
+回查接口（需在通用资源路由之前注册）：
+
+- `GET /api/category/deactivation-receipts`、`GET /api/category/{id}/deactivation-receipt`（别名 `/receipt`）：管理员凭回执核对生效范围；
+- `GET /api/feature/category-scope`、`GET /api/feature/deactivation-receipt?category=账户安全`：当前可用范围与按类别/回执号查回执；
+- `GET /api/human_review/{id}` 与 `GET /api/feature/review-trace?review_id=...`：客服打开复核时得到该笔判断的资格核验（如「停用前有效」）、对应停用回执、停用前证据批次和 咨询→预测→复核 链路；
+- `GET /api/feature/inquiry-trace`、`POST /api/feature/inquiry-resume`：回查或重开同一咨询请求，衔接原办理、不重新打分；登记时携带 `请求幂等键`（或 `幂等键`/`request_key`/`重开编号`）重复提交会返回原咨询链路。
+
+前端「意图分类」行提供「停用回执」按钮，「人工复核」行提供「资格核验」按钮，弹窗展示回执范围、证据批次与资格判定。验收场景见 `backend/tests/test_category_deactivation.py`。
